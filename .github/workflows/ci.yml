@@ -110,17 +110,17 @@ jobs:
           test "${#apks[@]}" -eq 1
           tools="$ANDROID_HOME/build-tools/35.0.1"
           "$tools/aapt" dump badging "${apks[0]}" > apk-badging.txt
-          grep -F "package: name='top.lauritz.atoll.debug'" apk-badging.txt
+          grep -F "package: name='top.lauritz.atoll.preview'" apk-badging.txt
           grep -Fx "application-label:'Atoll'" apk-badging.txt
           grep -Fx "native-code: 'arm64-v8a'" apk-badging.txt
           "$tools/apksigner" verify "${apks[0]}"
           "$tools/zipalign" -c -P 16 4 "${apks[0]}"
-          cp "${apks[0]}" atoll-preview-arm64-v8a.apk
-          sha256sum atoll-preview-arm64-v8a.apk > SHA256SUMS
+          cp "${apks[0]}" atoll-native-preview-arm64-v8a.apk
+          sha256sum atoll-native-preview-arm64-v8a.apk > SHA256SUMS
       - uses: actions/upload-artifact@v5
         with:
-          name: atoll-preview-arm64-v8a
+          name: atoll-native-preview-arm64-v8a
           path: |
-            atoll-preview-arm64-v8a.apk
+            atoll-native-preview-arm64-v8a.apk
             SHA256SUMS
           if-no-files-found: error

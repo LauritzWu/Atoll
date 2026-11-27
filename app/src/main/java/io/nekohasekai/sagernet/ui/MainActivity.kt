@@ -1,7 +1,6 @@
 package io.nekohasekai.sagernet.ui
 
 import android.Manifest.permission.POST_NOTIFICATIONS
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
@@ -11,15 +10,16 @@ import android.os.Build
 import android.os.Bundle
 import android.os.RemoteException
 import android.view.KeyEvent
-import android.view.MenuItem
-import android.view.View
 import androidx.activity.addCallback
 import androidx.annotation.IdRes
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
+import androidx.fragment.app.Fragment
 import androidx.preference.PreferenceDataStore
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.navigation.NavigationView
 import com.google.android.material.snackbar.Snackbar
 import io.nekohasekai.sagernet.BuildConfig
 import io.nekohasekai.sagernet.GroupType
@@ -53,62 +53,54 @@ import io.nekohasekai.sagernet.ktx.readableMessage
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import io.nekohasekai.sagernet.ui.MessageStore
 import io.nekohasekai.sagernet.ktx.Logs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import moe.matsuri.nb4a.utils.Util
 import org.json.JSONObject
 
 class MainActivity : ThemedActivity(),
     SagerConnection.Callback,
-    OnPreferenceDataStoreChangeListener,
-    NavigationView.OnNavigationItemSelectedListener {
+    OnPreferenceDataStoreChangeListener {
 
     lateinit var binding: LayoutMainBinding
-    lateinit var navigation: NavigationView
-    private var currentMainFragment: ToolbarFragment? = null
+        private set
+    private var currentMainFragment: Fragment? = null
+    private var atollTab = R.id.atoll_nav_home
+    private val mutableAtollState = MutableStateFlow(AtollConnectionState())
+    internal val atollState = mutableAtollState.asStateFlow()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         MessageStore.setCurrentActivity(this)
-        val animateInitialControls = savedInstanceState == null
-
         binding = LayoutMainBinding.inflate(layoutInflater)
-        binding.fab.initProgress(binding.fabProgress)
-        navigation = binding.navView
-        binding.drawerLayout.setScrimColor(ContextCompat.getColor(this, R.color.jc_drawer_scrim))
-        navigation.setNavigationItemSelectedListener(this)
-
-        if (savedInstanceState == null) {
-            displayFragmentWithId(R.id.nav_configuration)
-        } else {
-            currentMainFragment =
-                supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
+        setContentView(binding.root)
+        ViewCompat.setOnApplyWindowInsetsListener(binding.bottomNavigation) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.updatePadding(left = bars.left, right = bars.right, bottom = bars.bottom)
+            insets
         }
+
+        atollTab = savedInstanceState?.getInt("atollTab", R.id.atoll_nav_home) ?: R.id.atoll_nav_home
+        binding.bottomNavigation.menu.findItem(atollTab)?.isChecked = true
+        binding.bottomNavigation.setOnItemSelectedListener {
+            showAtollTab(it.itemId)
+            true
+        }
+        binding.bottomNavigation.setOnItemReselectedListener { showAtollTab(it.itemId) }
+        currentMainFragment = supportFragmentManager.findFragmentById(R.id.fragment_holder)
+        if (currentMainFragment == null) showAtollTab(atollTab)
+
         onBackPressedDispatcher.addCallback {
-            if (supportFragmentManager.findFragmentById(R.id.fragment_holder) is ConfigurationFragment) {
-                moveTaskToBack(true)
-            } else {
-                displayFragmentWithId(R.id.nav_configuration)
+            val shown = currentMainFragment
+            if ((shown as? ToolbarFragment)?.onBackPressed() == true) return@addCallback
+            when {
+                shown !is AtollSectionFragment -> showAtollTab(atollTab)
+                atollTab != R.id.atoll_nav_home -> showAtollTab(R.id.atoll_nav_home)
+                else -> moveTaskToBack(true)
             }
         }
 
-        binding.fab.setOnClickListener {
-            if (DataStore.serviceState.canStop) SagerNet.stopService() else connect.launch(
-                null
-            )
-        }
-        binding.stats.setOnClickListener { if (DataStore.serviceState.connected) binding.stats.testConnection() }
-
-        setContentView(binding.root)
-        currentMainFragment =
-            supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
-                ?: currentMainFragment
-        if (!animateInitialControls) {
-            syncMainControls(showWhenConnected = false, animate = false)
-        }
-        changeState(
-            BaseService.State.Idle,
-            animate = false,
-            animateControls = animateInitialControls,
-        )
+        changeState(DataStore.serviceState)
         connection.connect(this, this)
         DataStore.configurationStore.registerChangeListener(this)
         GroupManager.userInterface = GroupInterfaceAdapter(this)
@@ -116,8 +108,6 @@ class MainActivity : ThemedActivity(),
         if (intent?.action == Intent.ACTION_VIEW) {
             onNewIntent(intent)
         }
-
-        refreshNavMenu(DataStore.enableClashAPI)
 
         // sdk 33 notification
         if (Build.VERSION.SDK_INT >= 33) {
@@ -143,24 +133,16 @@ class MainActivity : ThemedActivity(),
     override fun onResume() {
         super.onResume()
         MessageStore.setCurrentActivity(this)
+        updateAtollProfile()
 
         if (DataStore.hideFromRecentApps) {
             applyHideFromRecentApps(DataStore.hideFromRecentApps)
         }
     }
 
-    override fun onPostResume() {
-        super.onPostResume()
-        val restoredFragment =
-            supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
-        if (restoredFragment != null && restoredFragment !== currentMainFragment) {
-            currentMainFragment = restoredFragment
-            syncMainControls(
-                fragment = restoredFragment,
-                showWhenConnected = DataStore.serviceState == BaseService.State.Connected,
-                animate = false,
-            )
-        }
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("atollTab", atollTab)
+        super.onSaveInstanceState(outState)
     }
 
     fun applyHideFromRecentApps(hide: Boolean) {
@@ -173,12 +155,6 @@ class MainActivity : ThemedActivity(),
             }
         } catch (e: Exception) {
             Logs.w("Failed to set excludeFromRecents: ${e.message}")
-        }
-    }
-
-    fun refreshNavMenu(clashApi: Boolean) {
-        if (::navigation.isInitialized) {
-            navigation.menu.findItem(R.id.nav_traffic)?.isVisible = clashApi
         }
     }
 
@@ -354,112 +330,90 @@ class MainActivity : ThemedActivity(),
             .show()
     }
 
-    override fun onNavigationItemSelected(item: MenuItem): Boolean {
-        if (item.isChecked) binding.drawerLayout.closeDrawers() else {
-            return displayFragmentWithId(item.itemId)
-        }
-        return true
+    private fun showAtollTab(@IdRes id: Int) {
+        if (id == R.id.atoll_nav_home) updateAtollProfile()
+        showFragment(id, AtollSectionFragment.newInstance(id))
     }
 
-
-    @SuppressLint("CommitTransaction")
-    fun displayFragment(fragment: ToolbarFragment) {
+    private fun showFragment(@IdRes tab: Int, fragment: Fragment) {
+        atollTab = tab
+        binding.bottomNavigation.menu.findItem(tab)?.isChecked = true
         currentMainFragment = fragment
         supportFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
             .replace(R.id.fragment_holder, fragment)
             .commitAllowingStateLoss()
-        binding.drawerLayout.closeDrawers()
-        syncMainControls(fragment, showWhenConnected = false, animate = true)
-    }
-
-    private fun syncMainControls(
-        fragment: Any? = currentMainFragment
-            ?: supportFragmentManager.findFragmentById(R.id.fragment_holder),
-        showWhenConnected: Boolean,
-        animate: Boolean,
-    ) {
-        val showControls = fragment is ConfigurationFragment || DataStore.showBottomBar
-        binding.stats.useExternalScrollDriver = fragment is ConfigurationFragment
-        binding.stats.syncMainControls(
-            showControls,
-            DataStore.serviceState,
-            showWhenConnected,
-            animate,
-        )
-        binding.fab.animate().cancel()
-        if (showControls) {
-            binding.fab.show()
-        } else {
-            binding.fab.hideProgress()
-            binding.fabProgress.hide()
-            binding.fabProgress.visibility = View.INVISIBLE
-            if (animate && binding.fab.isLaidOut) {
-                binding.fab.hide()
-            } else {
-                binding.fab.visibility = View.INVISIBLE
-            }
-        }
     }
 
     private fun refreshConfigurationProfileState() {
-        val fragment = currentMainFragment
-            ?: supportFragmentManager.findFragmentById(R.id.fragment_holder)
-        (fragment as? ConfigurationFragment)?.refreshProfileState()
+        (currentMainFragment as? ConfigurationFragment)?.refreshProfileState()
     }
 
-    fun driveBottomBar(scrollDy: Int) {
-        binding.stats.onListScrolled(scrollDy)
-    }
+    fun displayFragmentWithId(@IdRes id: Int): Boolean = openAtollDetail(id, true)
 
-    fun displayFragmentWithId(@IdRes id: Int): Boolean {
-        when (id) {
-            R.id.nav_configuration -> {
-                displayFragment(ConfigurationFragment())
-            }
-
-            R.id.nav_group -> displayFragment(GroupFragment())
-            R.id.nav_route -> displayFragment(RouteFragment())
-            R.id.nav_settings -> displayFragment(SettingsFragment())
-            R.id.nav_traffic -> displayFragment(WebviewFragment())
-            R.id.nav_tools -> displayFragment(ToolsFragment())
-            R.id.nav_logcat -> displayFragment(LogcatFragment())
-            R.id.nav_about -> displayFragment(AboutFragment())
-
+    internal fun openAtollDetail(@IdRes id: Int, selectParent: Boolean = false): Boolean {
+        val (tab, fragment) = when (id) {
+            R.id.nav_configuration -> R.id.atoll_nav_config to ConfigurationFragment()
+            R.id.nav_group -> R.id.atoll_nav_config to GroupFragment()
+            R.id.nav_route -> R.id.atoll_nav_config to RouteFragment()
+            R.id.nav_settings -> R.id.atoll_nav_more to SettingsFragment()
+            R.id.nav_traffic -> R.id.atoll_nav_tools to WebviewFragment()
+            R.id.nav_tools -> R.id.atoll_nav_tools to ToolsFragment()
+            R.id.nav_logcat -> R.id.atoll_nav_tools to LogcatFragment()
+            R.id.nav_about -> R.id.atoll_nav_more to AboutFragment()
             else -> return false
         }
-        navigation.menu.findItem(id).isChecked = true
+        showFragment(if (selectParent) tab else atollTab, fragment)
         return true
     }
 
-    private fun changeState(
-        state: BaseService.State,
-        msg: String? = null,
-        animate: Boolean = false,
-        animateControls: Boolean = animate,
-    ) {
+    private fun displayedProfileId(state: BaseService.State): Long =
+        if (state.connected) DataStore.currentProfile.takeIf { it != 0L } ?: DataStore.selectedProxy
+        else DataStore.selectedProxy
+
+    private fun updateAtollProfile() {
+        val status = mutableAtollState.value
+        val id = displayedProfileId(status.state)
+        mutableAtollState.value = status.copy(
+            profileId = id,
+            profileName = status.profileName.takeIf { id == status.profileId },
+        )
+    }
+
+    internal fun toggleAtollConnection() {
+        when (DataStore.serviceState) {
+            BaseService.State.Connected, BaseService.State.Connecting -> SagerNet.stopService()
+            BaseService.State.Idle, BaseService.State.Stopped -> {
+                if (DataStore.selectedProxy == 0L) {
+                    displayFragmentWithId(R.id.nav_configuration)
+                    snackbar(R.string.atoll_need_profile).show()
+                } else connect.launch(null)
+            }
+            BaseService.State.Stopping -> Unit
+        }
+    }
+
+    private fun changeState(state: BaseService.State, profileName: String? = null, msg: String? = null) {
         DataStore.serviceState = state
         refreshConfigurationProfileState()
-
-        binding.fab.changeState(state, DataStore.serviceState, animate)
-        binding.stats.changeState(state)
-        syncMainControls(
-            showWhenConnected = state == BaseService.State.Connected,
-            animate = animateControls,
+        val old = mutableAtollState.value
+        val id = displayedProfileId(state)
+        mutableAtollState.value = AtollConnectionState(
+            state = state,
+            profileId = id,
+            profileName = profileName.takeIf { state.started },
+            speed = old.speed.takeIf { state == BaseService.State.Connected && old.profileId == id },
+            previousSession = if (state == BaseService.State.Stopping || state == BaseService.State.Stopped) old.speed ?: old.previousSession
+                else old.previousSession,
         )
         if (msg != null) snackbar(getString(R.string.vpn_error, msg)).show()
     }
 
-    override fun snackbarInternal(text: CharSequence): Snackbar {
-        return Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG).apply {
-            if (binding.fab.isShown) {
-                anchorView = binding.fab
-            }
-            // TODO
-        }
-    }
+    override fun snackbarInternal(text: CharSequence): Snackbar =
+        Snackbar.make(binding.coordinator, text, Snackbar.LENGTH_LONG)
 
     override fun stateChanged(state: BaseService.State, profileName: String?, msg: String?) {
-        changeState(state, msg, true)
+        changeState(state, profileName, msg)
     }
 
     val connection = SagerConnection(SagerConnection.CONNECTION_ID_MAIN_ACTIVITY_FOREGROUND, true)
@@ -484,7 +438,8 @@ class MainActivity : ThemedActivity(),
     // may NOT called when app is in background
     // ONLY do UI update here, write DB in bg process
     override fun cbSpeedUpdate(stats: SpeedDisplayData) {
-        binding.stats.updateSpeed(stats.txRateProxy, stats.rxRateProxy)
+        val status = mutableAtollState.value
+        if (status.state.connected) mutableAtollState.value = status.copy(speed = stats)
     }
 
     override suspend fun cbTrafficUpdate(data: TrafficDataBatch) {
@@ -495,6 +450,7 @@ class MainActivity : ThemedActivity(),
         val old = DataStore.selectedProxy
         DataStore.selectedProxy = id
         DataStore.currentProfile = id
+        updateAtollProfile()
         refreshConfigurationProfileState()
         runOnDefaultDispatcher {
             ProfileManager.postUpdate(old, true)
@@ -505,10 +461,6 @@ class MainActivity : ThemedActivity(),
     override fun onPreferenceDataStoreChanged(store: PreferenceDataStore, key: String) {
         when (key) {
             Key.SERVICE_MODE -> onBinderDied()
-            Key.SHOW_BOTTOM_BAR -> syncMainControls(
-                showWhenConnected = DataStore.showBottomBar,
-                animate = true,
-            )
             Key.PROXY_APPS, Key.BYPASS_MODE, Key.INDIVIDUAL -> {
                 if (DataStore.serviceState.canStop) {
                     snackbar(getString(R.string.need_reload)).setAction(R.string.apply) {
@@ -537,27 +489,7 @@ class MainActivity : ThemedActivity(),
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        when (keyCode) {
-            KeyEvent.KEYCODE_DPAD_LEFT -> {
-                if (super.onKeyDown(keyCode, event)) return true
-                binding.drawerLayout.open()
-                navigation.requestFocus()
-            }
-
-            KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                if (binding.drawerLayout.isOpen) {
-                    binding.drawerLayout.close()
-                    return true
-                }
-            }
-        }
-
         if (super.onKeyDown(keyCode, event)) return true
-        if (binding.drawerLayout.isOpen) return false
-
-        val fragment =
-            supportFragmentManager.findFragmentById(R.id.fragment_holder) as? ToolbarFragment
-        return fragment != null && fragment.onKeyDown(keyCode, event)
+        return (currentMainFragment as? ToolbarFragment)?.onKeyDown(keyCode, event) == true
     }
-
 }

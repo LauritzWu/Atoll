@@ -37,6 +37,13 @@ fun main() {
     check(ConnectionLog.inspect(log, "44").dns.single().startsWith("cached AAAA"))
     check(ConnectionLog.inspect(log, "45").lines.isEmpty())
 
+    val newer = "INFO[0003] [46 0ms] inbound/tun[tun-in]: inbound packet connection to 198.18.0.1:443"
+    val mapped = "DEBUG[0003] [46 1ms] router: found fakeip domain: cdn.example.net"
+    val recent = ConnectionLog.recent("$log\n$newer\n$mapped", 2)
+    check(recent.map { it.first } == listOf("46", "42"))
+    check(recent.first().second.domain == "cdn.example.net")
+    check(ConnectionLog.recent(log, 1).single().first == "42")
+
     val longLog = (1..55).joinToString("\n") { "DEBUG[0001] [42 ${it}ms] router: match[$it] => route(proxy)" }
     val bounded = ConnectionLog.inspect(longLog, "42")
     check(bounded.lines.size == 40 && bounded.rules.size == 5)

@@ -1,0 +1,6 @@
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:id="@+id/atoll_nav_home" android:icon="@drawable/ic_baseline_home_24" android:title="@string/atoll_home" />
+    <item android:id="@+id/atoll_nav_config" android:icon="@drawable/ic_action_description" android:title="@string/atoll_config" />
+    <item android:id="@+id/atoll_nav_tools" android:icon="@drawable/baseline_construction_24" android:title="@string/atoll_tools" />
+    <item android:id="@+id/atoll_nav_more" android:icon="@drawable/ic_baseline_more_vert_24" android:title="@string/atoll_more" />
+</menu>

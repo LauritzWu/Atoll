@@ -1,0 +1,14 @@
+<resources>
+    <color name="atoll_background">#F5F4EC</color>
+    <color name="atoll_surface">#FFFDF7</color>
+    <color name="atoll_ink">#292923</color>
+    <color name="atoll_secondary">#64645A</color>
+    <color name="atoll_line">#E1DDD1</color>
+    <color name="atoll_accent">#A55230</color>
+    <color name="atoll_accent_text">#894728</color>
+    <color name="atoll_selection">#ECE7D9</color>
+    <color name="atoll_on_accent">#FFFEFA</color>
+    <style name="AtollNavigationIndicator" parent="Widget.Material3.BottomNavigationView.ActiveIndicator">
+        <item name="android:color">@color/atoll_selection</item>
+    </style>
+</resources>

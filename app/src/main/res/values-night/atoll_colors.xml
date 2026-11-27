@@ -1,0 +1,11 @@
+<resources>
+    <color name="atoll_background">#242420</color>
+    <color name="atoll_surface">#30312B</color>
+    <color name="atoll_ink">#F0EEE4</color>
+    <color name="atoll_secondary">#C0BFB2</color>
+    <color name="atoll_line">#4C4C42</color>
+    <color name="atoll_accent">#E3A375</color>
+    <color name="atoll_accent_text">#E3A375</color>
+    <color name="atoll_selection">#3C392E</color>
+    <color name="atoll_on_accent">#2C2118</color>
+</resources>

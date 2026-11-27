@@ -28,7 +28,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.RandomAccessFile
 import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.databinding.LayoutLogcatBinding
 import io.nekohasekai.sagernet.ktx.*
@@ -45,7 +44,6 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
     private var logSnapshot = ""
     private var searchQuery = ""
     private var viewingHistory = false
-    private val colorCodes = Regex("""(?:\u001B\[|\[(?=[0-9;]+m))[0-9;]*m""")
 
     @SuppressLint("RestrictedApi", "WrongConstant")
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
@@ -104,24 +102,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         val readLimit = if (history) 256 * 1024L else 50 * 1024L
         val rendered = withContext(Dispatchers.IO) {
             val file = File(current.root.context.cacheDir, "neko.log")
-            val raw = try {
-                RandomAccessFile(file, "r").use { reader ->
-                    val length = reader.length()
-                    val start = (length - readLimit).coerceAtLeast(0)
-                    val beginsMidLine = start > 0 && run {
-                        reader.seek(start - 1)
-                        reader.read() != '\n'.code
-                    }
-                    reader.seek(start)
-                    val bytes = ByteArray((length - start).toInt())
-                    val count = reader.read(bytes).coerceAtLeast(0)
-                    val tail = String(bytes, 0, count, Charsets.UTF_8)
-                    if (beginsMidLine) tail.substringAfter('\n', "") else tail
-                }
-            } catch (_: java.io.IOException) {
-                return@withContext null
-            }
-            val snapshot = colorCodes.replace(raw, "")
+            val snapshot = ConnectionLog.readTail(file, readLimit) ?: return@withContext null
             val clean = if (query.isEmpty()) snapshot else snapshot.lineSequence()
                 .filter { it.contains(query, ignoreCase = true) }.joinToString("\n")
             if (!force && clean == previous) return@withContext RenderedLog(snapshot, clean, null)
@@ -176,30 +157,7 @@ class LogcatFragment : ToolbarFragment(R.layout.layout_logcat),
         val snapshot = logSnapshot
         viewLifecycleOwner.lifecycleScope.launch {
             val details = withContext(Dispatchers.Default) { ConnectionLog.inspect(snapshot, id) }
-            val missing = getString(R.string.logcat_connection_unobserved)
-            val result = when {
-                details.errors.isNotEmpty() -> getString(R.string.logcat_connection_errors, details.errors.joinToString("\n"))
-                details.transferFinished -> getString(R.string.logcat_connection_transfer_finished)
-                else -> missing
-            }
-            val report = buildList {
-                details.destination?.let { add(getString(R.string.logcat_connection_destination, it)) }
-                details.domain?.let { add(getString(R.string.logcat_connection_domain, it)) }
-                details.app?.let { add(getString(R.string.logcat_connection_app, it)) }
-                add(getString(R.string.logcat_connection_dns, details.dns.joinToString("\n").ifEmpty { missing }))
-                add(getString(R.string.logcat_connection_rules, details.rules.joinToString("\n").ifEmpty { missing }))
-                add(getString(R.string.logcat_connection_outbound, details.outbounds.joinToString("\n").ifEmpty { missing }))
-                add(getString(R.string.logcat_connection_result, result))
-                if (details.rules.isEmpty() || details.dns.isEmpty()) {
-                    add(getString(R.string.logcat_connection_debug_hint))
-                }
-                add(getString(R.string.logcat_connection_excerpt, details.lines.joinToString("\n")))
-            }.joinToString("\n\n")
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle(getString(R.string.logcat_connection_title, id))
-                .setMessage(report)
-                .setPositiveButton(android.R.string.ok, null)
-                .show()
+            requireContext().showAtollConnectionDetails(id, details)
         }
     }
 

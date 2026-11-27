@@ -312,6 +312,7 @@
             app:useSimpleSummaryProvider="true" />
         <SwitchPreference
             app:key="showBottomBar"
+            app:isPreferenceVisible="false"
             app:title="@string/show_bottom_bar" />
         <Preference
             app:icon="@drawable/baseline_undo_24"

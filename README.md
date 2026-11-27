@@ -4,7 +4,7 @@ Atoll 是採用 sing-box 核心的開源 Android 代理工具，支援節點與�
 
 ## Android 開發預覽
 
-在 [GitHub Actions](https://github.com/LauritzWu/Atoll/actions/workflows/ci.yml) 開啟成功的建置，下載 `atoll-preview-arm64-v8a` 附件。解壓縮後會得到 APK 與 SHA-256 校驗檔。此測試包可與 Veyr 並存。
+在 [GitHub Actions](https://github.com/LauritzWu/Atoll/actions/workflows/ci.yml) 開啟成功的建置，下載 `atoll-native-preview-arm64-v8a` 附件。解壓縮後會得到 APK 與 SHA-256 校驗檔。此測試包可與 Veyr 並存。
 
 正式版本發布時會列在 [GitHub Releases](https://github.com/LauritzWu/Atoll/releases)。
 
