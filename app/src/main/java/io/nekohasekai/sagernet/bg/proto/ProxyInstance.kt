@@ -1,21 +1,23 @@
 package io.nekohasekai.sagernet.bg.proto
 
 import io.nekohasekai.sagernet.BuildConfig
+import io.nekohasekai.sagernet.R
 import io.nekohasekai.sagernet.bg.BaseService
 import io.nekohasekai.sagernet.bg.ServiceNotification
 import io.nekohasekai.sagernet.database.ProxyEntity
 import io.nekohasekai.sagernet.ktx.Logs
+import io.nekohasekai.sagernet.ktx.app
 import io.nekohasekai.sagernet.ktx.runOnDefaultDispatcher
 import kotlinx.coroutines.runBlocking
 import moe.matsuri.nb4a.utils.JavaUtil
 
-class ProxyInstance(profile: ProxyEntity, var service: BaseService.Interface? = null) :
+class ProxyInstance(profile: ProxyEntity?, var service: BaseService.Interface? = null) :
     BoxInstance(profile) {
 
     var notTmp = true
 
     var lastSelectorGroupId = -1L
-    var displayProfileName = ServiceNotification.genTitle(profile)
+    var displayProfileName = profile?.let(ServiceNotification::genTitle) ?: app.getString(R.string.atoll_direct_config)
 
     // for TrafficLooper
     var looper: TrafficLooper? = null

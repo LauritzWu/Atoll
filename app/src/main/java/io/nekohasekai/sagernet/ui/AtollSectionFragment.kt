@@ -98,7 +98,7 @@ class AtollSectionFragment : Fragment() {
         val hero = card(page, padding = 18)
         val status = label("", 13f, bold = true, tint = R.color.atoll_accent_text)
         val headline = label(getString(R.string.atoll_ready), 27f, bold = true)
-        val profile = label(getString(R.string.atoll_no_profile), 15f, tint = R.color.atoll_secondary)
+        val profile = label(getString(R.string.atoll_direct_config), 15f, tint = R.color.atoll_secondary)
         val power = MaterialButton(requireContext()).apply {
             isAllCaps = false
             cornerRadius = dp(21)
@@ -164,10 +164,11 @@ class AtollSectionFragment : Fragment() {
                 }
                 launch {
                     main.atollState.map { it.profileId to it.profileName }.distinctUntilChanged().collectLatest { (id, name) ->
-                        val resolved = name?.takeIf(String::isNotBlank) ?: withContext(Dispatchers.IO) {
-                            if (id == 0L) null else ProfileManager.getProfile(id)?.displayName()
+                        profile.text = if (id == 0L) getString(R.string.atoll_direct_config) else {
+                            name?.takeIf(String::isNotBlank)
+                                ?: withContext(Dispatchers.IO) { ProfileManager.getProfile(id)?.displayName() }
+                                ?: getString(R.string.atoll_no_profile)
                         }
-                        profile.text = resolved ?: getString(R.string.atoll_no_profile)
                     }
                 }
                 launch { observeRecent(recentRows) }

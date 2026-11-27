@@ -166,7 +166,7 @@ class BaseService {
                 proxy.box,
                 DataStore.connectionTestURL,
                 DataStore.connectionTestTimeout,
-                proxy.profile.configBean?.type == 0
+                proxy.profile?.configBean?.type == 0
             )
             return JSONObject(result).put("profile", proxy.displayProfileName).toString()
         }
@@ -197,8 +197,9 @@ class BaseService {
             if (intent.action == Action.SERVICE) data.binder else null
 
         fun reload() {
-            if (DataStore.selectedProxy == 0L) {
+            if (DataStore.selectedProxy == 0L && data.proxy?.profile != null) {
                 stopRunner(false, (this as Context).getString(R.string.profile_empty))
+                return
             }
             if (canReloadSelector()) {
                 val ent = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
@@ -330,13 +331,13 @@ class BaseService {
         }
 
         fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-            DataStore.baseService = this
-
             val data = data
             if (data.state != State.Stopped) return Service.START_NOT_STICKY
-            val profile = SagerDatabase.proxyDao.getById(DataStore.selectedProxy)
+            DataStore.baseService = this
+            val selectedId = DataStore.selectedProxy
+            val profile = if (selectedId == 0L) null else SagerDatabase.proxyDao.getById(selectedId)
             this as Context
-            if (profile == null) { // gracefully shutdown: https://stackoverflow.com/q/47337857/2245107
+            if (selectedId != 0L && profile == null) {
                 data.notification = createNotification("")
                 stopRunner(false, getString(R.string.profile_empty))
                 return Service.START_NOT_STICKY
@@ -376,21 +377,20 @@ class BaseService {
             }
 
             data.changeState(State.Connecting)
-            runOnMainDispatcher {
+            data.connectingJob = CoroutineScope(Dispatchers.Main.immediate).launch(start = CoroutineStart.LAZY) {
                 try {
-                    data.notification = createNotification(ServiceNotification.genTitle(profile))
+                    data.notification = createNotification(proxy.displayProfileName)
 
                     Executable.killAll()    // clean up old processes
                     preInit()
                     proxy.init()
-                    DataStore.currentProfile = profile.id
-
                     proxy.processes = GuardedProcessPool {
                         Logs.w(it)
                         stopRunner(false, it.readableMessage)
                     }
 
                     startProcesses()
+                    DataStore.currentProfile = profile?.id ?: 0L
                     data.changeState(State.Connected)
 
                     lateInit()
@@ -416,6 +416,7 @@ class BaseService {
                     data.connectingJob = null
                 }
             }
+            data.connectingJob?.start()
             return Service.START_NOT_STICKY
         }
     }

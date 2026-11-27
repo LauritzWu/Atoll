@@ -26,7 +26,7 @@ import moe.matsuri.nb4a.proxy.config.fullSingBoxSelectorChoices
 import java.io.File
 
 abstract class BoxInstance(
-    val profile: ProxyEntity
+    val profile: ProxyEntity?
 ) : AbstractInstance {
 
     lateinit var config: ConfigBuildResult
@@ -202,7 +202,7 @@ abstract class BoxInstance(
         }
 
         box.start()
-        profile.configBean?.takeIf { it.type == 0 }?.let { bean ->
+        profile?.configBean?.takeIf { it.type == 0 }?.let { bean ->
             fullSingBoxSelectorChoices(bean.config, bean.selectorChoices).forEach { (group, outbound) ->
                 check(box.selectOutboundInGroup(group, outbound)) { "Could not select the configured outbound" }
             }

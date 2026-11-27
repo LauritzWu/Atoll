@@ -12,7 +12,7 @@ data class SpeedDisplayData(
     var rxRateDirect: Long = 0L,
 
     // Bytes for the current session
-    // Outbound "bypass" usage is not counted
+    // Direct sessions count the bypass outbound as their primary traffic.
     var txTotal: Long = 0L,
     var rxTotal: Long = 0L,
 ) : Parcelable

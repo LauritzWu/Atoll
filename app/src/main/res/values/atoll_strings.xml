@@ -8,11 +8,11 @@
     <string name="atoll_connected">VPN 執行中</string>
     <string name="atoll_stopping">VPN 正在停止</string>
     <string name="atoll_ready">準備連線</string>
-    <string name="atoll_start">啟動代理</string>
-    <string name="atoll_stop">停止代理</string>
-    <string name="atoll_need_profile">請先匯入並選擇代理節點</string>
+    <string name="atoll_start">啟動</string>
+    <string name="atoll_stop">停止</string>
     <string name="atoll_profile">代理節點</string>
-    <string name="atoll_no_profile">尚未選擇節點</string>
+    <string name="atoll_direct_config">預設配置 · 直連</string>
+    <string name="atoll_no_profile">找不到已選擇的節點</string>
     <string name="atoll_session">連線活動</string>
     <string name="atoll_last_session">上次連線</string>
     <string name="atoll_no_session">尚無可顯示的連線統計</string>

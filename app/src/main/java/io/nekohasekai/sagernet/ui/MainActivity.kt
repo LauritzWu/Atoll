@@ -368,7 +368,7 @@ class MainActivity : ThemedActivity(),
     }
 
     private fun displayedProfileId(state: BaseService.State): Long =
-        if (state.connected) DataStore.currentProfile.takeIf { it != 0L } ?: DataStore.selectedProxy
+        if (state.connected) DataStore.currentProfile
         else DataStore.selectedProxy
 
     private fun updateAtollProfile() {
@@ -383,12 +383,7 @@ class MainActivity : ThemedActivity(),
     internal fun toggleAtollConnection() {
         when (DataStore.serviceState) {
             BaseService.State.Connected, BaseService.State.Connecting -> SagerNet.stopService()
-            BaseService.State.Idle, BaseService.State.Stopped -> {
-                if (DataStore.selectedProxy == 0L) {
-                    displayFragmentWithId(R.id.nav_configuration)
-                    snackbar(R.string.atoll_need_profile).show()
-                } else connect.launch(null)
-            }
+            BaseService.State.Idle, BaseService.State.Stopped -> connect.launch(null)
             BaseService.State.Stopping -> Unit
         }
     }

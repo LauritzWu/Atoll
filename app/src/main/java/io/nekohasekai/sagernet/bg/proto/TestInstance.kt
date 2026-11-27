@@ -12,11 +12,11 @@ import libcore.Libcore
 import moe.matsuri.nb4a.net.LocalResolverImpl
 import kotlin.coroutines.suspendCoroutine
 
-class TestInstance(profile: ProxyEntity, val link: String, private val timeout: Int) :
-    BoxInstance(profile) {
+class TestInstance(private val testProfile: ProxyEntity, val link: String, private val timeout: Int) :
+    BoxInstance(testProfile) {
 
     suspend fun doTest(): Int {
-        require(!profile.isFullSingBoxConfig()) { "Full configurations must be tested on the active connection" }
+        require(!testProfile.isFullSingBoxConfig()) { "Full configurations must be tested on the active connection" }
         return suspendCoroutine { c ->
             processes = GuardedProcessPool {
                 Logs.w(it)
@@ -41,7 +41,7 @@ class TestInstance(profile: ProxyEntity, val link: String, private val timeout: 
     }
 
     override fun buildConfig() {
-        config = buildConfig(profile, true)
+        config = buildConfig(testProfile, true)
     }
 
     override suspend fun loadConfig() {

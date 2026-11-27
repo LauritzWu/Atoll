@@ -230,14 +230,15 @@ class TrafficLooper
                         }
                     }
                 }
+                val directSession = proxy.profile == null
                 val snapshot = LoopSnapshot(
                     speed = SpeedDisplayData(
                         mainTxRate,
                         mainRxRate,
-                        if (showDirectSpeed) itemBypass.txRate else 0L,
-                        if (showDirectSpeed) itemBypass.rxRate else 0L,
-                        mainTx,
-                        mainRx
+                        if (showDirectSpeed || directSession) itemBypass.txRate else 0L,
+                        if (showDirectSpeed || directSession) itemBypass.rxRate else 0L,
+                        if (directSession) itemBypass.tx else mainTx,
+                        if (directSession) itemBypass.rx else mainRx
                     ),
                     trafficUpdates = trafficUpdates,
                 )

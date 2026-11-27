@@ -64,11 +64,14 @@ class ServiceNotification(
                 it.setStyle(NotificationCompat.BigTextStyle().bigText(speedDetail))
                 it.setContentText(speedDetail)
             } else {
+                val directSession = service.data.proxy?.profile == null
+                val txRate = if (directSession) stats.txRateDirect else stats.txRateProxy
+                val rxRate = if (directSession) stats.rxRateDirect else stats.rxRateProxy
                 val speedSimple = (service as Context).getString(
                     R.string.traffic, service.getString(
-                        R.string.speed, Formatter.formatFileSize(service, stats.txRateProxy)
+                        R.string.speed, Formatter.formatFileSize(service, txRate)
                     ), service.getString(
-                        R.string.speed, Formatter.formatFileSize(service, stats.rxRateProxy)
+                        R.string.speed, Formatter.formatFileSize(service, rxRate)
                     )
                 )
                 it.setContentText(speedSimple)

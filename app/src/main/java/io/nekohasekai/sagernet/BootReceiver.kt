@@ -35,7 +35,8 @@ class BootReceiver : BroadcastReceiver() {
         val doStart = when (intent.action) {
             Intent.ACTION_LOCKED_BOOT_COMPLETED -> false // DataStore.directBootAware
             else -> Build.VERSION.SDK_INT < 24 || SagerNet.user.isUserUnlocked
-        } && DataStore.selectedProxy > 0
+        } && (DataStore.selectedProxy > 0L ||
+            DataStore.configurationStore.getLong(Key.PROFILE_CURRENT) == 0L)
 
         if (doStart) SagerNet.startService()
     }

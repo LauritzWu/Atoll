@@ -101,10 +101,10 @@ private fun serverHostOf(bean: AbstractBean): String? {
 }
 
 fun buildConfig(
-    proxy: ProxyEntity, forTest: Boolean = false, forExport: Boolean = false
+    proxy: ProxyEntity?, forTest: Boolean = false, forExport: Boolean = false
 ): ConfigBuildResult {
 
-    if (proxy.type == TYPE_CONFIG) {
+    if (proxy?.type == TYPE_CONFIG) {
         val bean = proxy.requireBean() as ConfigBean
         if (bean.type == 0) {
             val tagProxy = proxy.displayName()
@@ -123,7 +123,7 @@ fun buildConfig(
     val tagMap = HashMap<Long, String>()
     val globalOutbounds = HashMap<Long, String>()
     val readableNames = mutableSetOf(TAG_DIRECT, TAG_BYPASS, TAG_BLOCK, TAG_FRAGMENT, TAG_MIXED, TAG_PROXY)
-    val group = SagerDatabase.groupDao.getById(proxy.groupId)
+    val group = proxy?.let { SagerDatabase.groupDao.getById(it.groupId) }
 
     fun ProxyEntity.resolveChainInternal(): MutableList<ProxyEntity> {
         val bean = requireBean()
@@ -164,9 +164,11 @@ fun buildConfig(
         return list
     }
 
-    val extraRules = if (forTest) listOf() else SagerDatabase.rulesDao.enabledRules()
+    val extraRules = if (forTest) emptyList() else SagerDatabase.rulesDao.enabledRules().filter {
+        proxy != null || it.outbound == -1L || it.outbound == -2L
+    }
     val extraProxies =
-        if (forTest) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
+        if (forTest || proxy == null) mapOf() else SagerDatabase.proxyDao.getEntities(extraRules.mapNotNull { rule ->
             rule.outbound.takeIf { it > 0 && it != proxy.id }
         }.toHashSet().toList()).associateBy { it.id }
     val buildSelector = !forTest && group?.isSelector == true && !forExport
@@ -589,7 +591,7 @@ fun buildConfig(
         }
 
         // build outbounds
-        if (buildSelector) {
+        val mainProxyTag = if (buildSelector && proxy != null) {
             val list = group.id.let { SagerDatabase.proxyDao.getByGroup(it) }
             list.forEach {
                 tagMap[it.id] = buildChain(it.id, it)
@@ -600,20 +602,21 @@ fun buildConfig(
                 default_ = tagMap[proxy.id]
                 outbounds = tagMap.values.toList()
             })
+            TAG_PROXY
+        } else if (proxy != null) {
+            buildChain(0, proxy).also { tagMap[proxy.id] = it }
         } else {
-            val mainTag = buildChain(0, proxy)
-            tagMap[proxy.id] = mainTag
+            TAG_BYPASS
         }
         // build outbounds from route item
         extraProxies.forEach { (key, p) ->
             tagMap[key] = buildChain(key, p)
         }
 
-        val mainProxyTag = (if (buildSelector) TAG_PROXY else tagMap[proxy.id]) ?: TAG_PROXY
         route.final_ = mainProxyTag
 
         // 在应用用户规则之前检查全局模式
-        if (!forTest && DataStore.globalMode) {
+        if (!forTest && proxy != null && DataStore.globalMode) {
             // 全局模式下的规则处理
             
             // 绕过内部网络（如果启用）
@@ -835,7 +838,7 @@ fun buildConfig(
                         0L -> mainProxyTag
                         -1L -> TAG_BYPASS
                         -2L -> TAG_BLOCK
-                        else -> if (outId == proxy.id) mainProxyTag else tagMap[outId] ?: ""
+                        else -> if (outId == proxy?.id) mainProxyTag else tagMap[outId] ?: ""
                     }
 
                     _hack_custom_config = rule.config
@@ -906,7 +909,7 @@ fun buildConfig(
             }
         }
 
-        remoteDns.forEach {
+        if (proxy != null) remoteDns.forEach {
             var address = it
             if (address.contains("://")) {
                 address = address.substringAfter("://")
@@ -923,7 +926,7 @@ fun buildConfig(
             directDNS.firstOrNull() ?: throw Exception("No direct DNS, check your settings!"),
             "dns-direct", null, "dns-local",
         ))
-        if (!forTest) dns.servers.add(DNSServerOptions.fromAddress(
+        if (!forTest && proxy != null) dns.servers.add(DNSServerOptions.fromAddress(
             remoteDns.firstOrNull() ?: throw Exception("No remote DNS, check your settings!"),
             "dns-remote", mainProxyTag, "dns-direct",
         ))
@@ -935,7 +938,7 @@ fun buildConfig(
             })
         }
 
-        dns.final_ = if (forTest) "dns-direct" else "dns-remote"
+        dns.final_ = if (forTest || proxy == null) "dns-direct" else "dns-remote"
 
         // dns object user rules
         if (enableDnsRouting) {
@@ -1012,14 +1015,14 @@ fun buildConfig(
         }
 
         dns.strategy = autoDnsDomainStrategy(SingBoxOptionsUtil.domainStrategy(dns.final_))
-        if (!forTest) _hack_custom_config = DataStore.globalCustomConfig
+        if (!forTest && proxy != null) _hack_custom_config = DataStore.globalCustomConfig
     }.let {
         val configMap = it.asMap()
-        Util.mergeJSON(configMap, proxy.requireBean().customConfigJson)
+        proxy?.let { Util.mergeJSON(configMap, it.requireBean().customConfigJson) }
         ConfigBuildResult(
             gson.toJson(configMap),
             externalIndexMap,
-            proxy.id,
+            proxy?.id ?: 0L,
             trafficMap,
             tagMap,
             if (buildSelector) group.id else -1L
