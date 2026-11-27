@@ -1,0 +1,101 @@
+name: Android update channel regression
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/android-update-regression.yml'
+      - 'app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt'
+      - 'app/src/main/java/io/nekohasekai/sagernet/ui/ReleaseUpdate.kt'
+      - 'app/src/main/res/values/strings.xml'
+      - 'app/src/main/res/values-zh-rTW/strings.xml'
+  pull_request:
+    paths:
+      - '.github/workflows/android-update-regression.yml'
+      - 'app/src/main/java/io/nekohasekai/sagernet/ui/AboutFragment.kt'
+      - 'app/src/main/java/io/nekohasekai/sagernet/ui/ReleaseUpdate.kt'
+      - 'app/src/main/res/values/strings.xml'
+      - 'app/src/main/res/values-zh-rTW/strings.xml'
+permissions:
+  contents: read
+jobs:
+  update-channel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test the Kotlin rules used by AboutFragment
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/ReleaseUpdateRegression.kt" <<'KOTLIN'
+          package io.nekohasekai.sagernet.ui
+
+          private data class Release(
+              val tag: String,
+              val draft: Boolean,
+              val prerelease: Boolean,
+              val apks: List<String>
+          )
+
+          private fun select(releases: List<Release>, includeBeta: Boolean): ReleaseUpdate.Candidate? =
+              releases.fold<Release, ReleaseUpdate.Candidate?>(null) { best, item ->
+                  ReleaseUpdate.candidate(item.tag, item.draft, item.prerelease, includeBeta, best?.code ?: 0) {
+                      item.apks
+                  } ?: best
+              }
+
+          fun main() {
+              val stableApk = "atoll-0.1.0-stable-arm64-v8a.apk"
+              val betaApk = "atoll-0.2.0-beta.1-arm64-v8a.apk"
+              val stable = Release("v0.1.0-stable.230", false, false, listOf(stableApk))
+              val betaDraft = Release("v0.2.0-beta.1.235", true, true, listOf(betaApk))
+              val beta = betaDraft.copy(draft = false)
+              check(select(listOf(betaDraft, stable), true) == ReleaseUpdate.Candidate(230, stableApk))
+              check(select(listOf(beta, stable), false) == ReleaseUpdate.Candidate(230, stableApk))
+              check(select(listOf(stable, beta), true) == ReleaseUpdate.Candidate(235, betaApk))
+              check(select(listOf(beta.copy(apks = listOf("atoll-0.2.0-beta.1-x86_64.apk")), stable), true)?.code == 230L)
+              check(select(listOf(stable.copy(apks = listOf("veyr-0.1.0-stable-arm64-v8a.apk"))), false) == null)
+              check(ReleaseUpdate.isUpgrade(235, 230))
+              check(!ReleaseUpdate.isUpgrade(230, 230))
+              check(!ReleaseUpdate.isUpgrade(230, 235))
+              println("Android update channel regression passed")
+          }
+          KOTLIN
+          kotlinc app/src/main/java/io/nekohasekai/sagernet/ui/ReleaseUpdate.kt \
+            "$RUNNER_TEMP/ReleaseUpdateRegression.kt" -include-runtime -d "$RUNNER_TEMP/release-update-tests.jar"
+          java -jar "$RUNNER_TEMP/release-update-tests.jar"
+      - name: Check Traditional Chinese update and diagnostic resources
+        run: |
+          python3 - <<'PY'
+          from collections import Counter
+          from pathlib import Path
+          import re
+          import xml.etree.ElementTree as ET
+
+          resource_dir = Path("app/src/main/res")
+          prefixes = ("github_update_", "diagnostic_", "route_rule_set")
+          placeholders = re.compile(r"%(?:\d+\$)?[a-zA-Z]")
+
+          def strings(locale):
+              result = {}
+              for item in ET.parse(resource_dir / locale / "strings.xml").getroot().findall("string"):
+                  name = item.attrib["name"]
+                  if not name.startswith(prefixes):
+                      continue
+                  if name in result:
+                      raise SystemExit(f"{locale}: duplicate {name}")
+                  result[name] = "".join(item.itertext())
+              return result
+
+          default = strings("values")
+          traditional = strings("values-zh-rTW")
+          failures = []
+          for name, value in sorted(default.items()):
+              translated = traditional.get(name, "")
+              if not translated.strip():
+                  failures.append(f"{name}: missing Traditional Chinese translation")
+              elif Counter(placeholders.findall(value)) != Counter(placeholders.findall(translated)):
+                  failures.append(f"{name}: format placeholders differ")
+          if failures:
+              raise SystemExit("\n".join(failures))
+          print(f"Verified {len(default)} Traditional Chinese strings")
+          PY

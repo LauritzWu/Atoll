@@ -1,0 +1,126 @@
+name: Atoll Android preview
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  libcore:
+    name: Native Build (LibCore)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Golang Status
+        run: find buildScript libcore/*.sh -type f -print0 | sort -z | xargs -0 cat | sha1sum > golang_status
+      - name: Libcore Status
+        run: git ls-files libcore | xargs cat | sha1sum > libcore_status
+      - name: LibCore Cache
+        id: cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            app/libs/libcore.aar
+          key: ${{ hashFiles('.github/workflows/*', 'golang_status', 'libcore_status') }}-ci
+      - name: Install Golang
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: libcore/go.mod
+          cache-dependency-path: libcore/go.sum
+      - name: Set up Android SDK tools
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: ndk;25.0.8775105
+      - name: Native Build
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./run lib core
+  build:
+    name: Build OSS APK
+    runs-on: ubuntu-latest
+    needs:
+      - libcore
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - name: Golang Status
+        run: find buildScript libcore/*.sh -type f -print0 | sort -z | xargs -0 cat | sha1sum > golang_status
+      - name: Libcore Status
+        run: git ls-files libcore | xargs cat | sha1sum > libcore_status
+      - name: LibCore Cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            app/libs/libcore.aar
+          key: ${{ hashFiles('.github/workflows/*', 'golang_status', 'libcore_status') }}-ci
+      - name: HevTun Status
+        run: |
+          git submodule status hev-socks5-tunnel > hev_status
+          cat buildScript/compile-hevtun.sh | sha1sum >> hev_status
+      - name: HevTun Cache
+        uses: actions/cache@v5
+        with:
+          path: |
+            app/src/main/jniLibs
+          key: hevtun-${{ hashFiles('.github/workflows/*', 'hev_status') }}-ci
+      - name: Gradle cache
+        uses: actions/cache@v5
+        with:
+          path: ~/.gradle
+          key: gradle-oss-${{ hashFiles('**/*.gradle.kts') }}-ci
+      - name: Set up Android SDK tools
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platforms;android-35 build-tools;35.0.1 ndk;25.0.8775105
+      - name: Verify connection log parsing
+        run: |
+          kotlinc app/src/main/java/io/nekohasekai/sagernet/ui/ConnectionLog.kt \
+            buildScript/tests/ConnectionLogRegression.kt -include-runtime -d "$RUNNER_TEMP/connection-log-test.jar"
+          java -jar "$RUNNER_TEMP/connection-log-test.jar"
+      - name: Build debug APK
+        env:
+          BUILD_PLUGIN: none
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "sdk.dir=${ANDROID_HOME}" > local.properties
+          echo "ndk.dir=${ANDROID_HOME}/ndk/25.0.8775105" >> local.properties
+          ./run init action gradle
+          unset GH_TOKEN
+          ./gradlew app:assembleOssDebug
+      - name: Verify parallel-install ARM64 preview
+        run: |
+          mapfile -t apks < <(find app/build/outputs/apk/oss/debug -name '*arm64-v8a*.apk')
+          test "${#apks[@]}" -eq 1
+          tools="$ANDROID_HOME/build-tools/35.0.1"
+          "$tools/aapt" dump badging "${apks[0]}" > apk-badging.txt
+          grep -F "package: name='top.lauritz.atoll.debug'" apk-badging.txt
+          grep -Fx "application-label:'Atoll'" apk-badging.txt
+          grep -Fx "native-code: 'arm64-v8a'" apk-badging.txt
+          "$tools/apksigner" verify "${apks[0]}"
+          "$tools/zipalign" -c -P 16 4 "${apks[0]}"
+          cp "${apks[0]}" atoll-preview-arm64-v8a.apk
+          sha256sum atoll-preview-arm64-v8a.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v5
+        with:
+          name: atoll-preview-arm64-v8a
+          path: |
+            atoll-preview-arm64-v8a.apk
+            SHA256SUMS
+          if-no-files-found: error
